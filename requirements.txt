@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+sympy
+transformers
+peft
+accelerate
+bitsandbytes
+datasets
+pandas
+matplotlib
+tqdm
