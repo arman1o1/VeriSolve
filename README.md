@@ -1,56 +1,95 @@
-# VeriSolve: Production Self-Correction and Verification Engine
+# VeriSolve
 
-VeriSolve is a framework designed to enhance the mathematical and logical reasoning capabilities of Large Language Models. It intercepts model generations, runs them through programmatic verifiers (including symbolic checks and secure python execution), and automatically orchestrates multi-turn self-correction loops when errors are found.
+Programmatic verification and multi-turn self-correction engine for LLM mathematical and logical reasoning.
 
-## Overview
-The project implements a complete request routing pipeline featuring regex answer extraction, restricted namespace code evaluation, and symbolic algebra equivalence checking using SymPy. It also provides a benchmark harness to profile and visualize the Pareto frontier of accuracy, latency, and cost trade-offs across different model configurations.
+VeriSolve intercepts model generations, executes embedded verification code inside a **process-isolated AST interpreter sandbox**, validates numerical and symbolic (SymPy) answers, and feeds structured error diagnostics back into multi-turn self-correction loops.
 
-## Project Structure
-- `generator.py`: Hugging Face wrapper class for model initialization, prompt formatting, and token generation.
-- `verifier.py`: Verification engine implementing numerical, symbolic (SymPy), and Python sandbox code execution checks.
-- `router.py`: Core orchestrator directing the iterative self-correction loop and generating prompt feedback.
-- `run_eval.py`: Benchmark runner evaluating Single-Pass, Self-Consistency, and Self-Correction modes on GSM8K data.
-- `profiler.py`: Performance calculator computing P50/P95 latency percentiles, token counts, and query costs.
-- `visualize.py`: Analysis plotting script mapping the Pareto performance frontier.
-- `tests/`: Integration and unit test suite verifying the verifier sandbox and algebra functions.
-- `requirements.txt`: Python package dependencies.
-- `.gitignore`: Files and directories ignored by Git.
+## Architecture
 
-## Setup and Installation
-
-1. Clone this repository and navigate to the project directory:
-   ```bash
-   cd VeriSolve
-   ```
-
-2. Create and activate a Python virtual environment:
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows use: venv\Scripts\activate
-   ```
-
-3. Install the required dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-## Running the Application
-
-To run the benchmarking suite comparing single-pass baseline, self-consistency, and iterative self-correction:
-```bash
-python run_eval.py --limit 10 --model_name Qwen/Qwen2.5-1.5B-Instruct
+```text
+src/verisolve/
+├── sandbox.py      # Process-isolated AST interpreter with hard timeouts & import allowlist
+├── engine.py       # VerifierEngine: answer extraction, safe SymPy equivalence, code checks
+├── router.py       # VeriSolveRouter: multi-turn self-correction loop & token accounting
+├── generator.py    # Lazy-loaded Hugging Face Transformers backend (GeneratorLLM)
+├── types.py        # GeneratorBackend protocol, Message TypedDict, offline MockGenerator
+├── evaluation.py   # Single-pass, self-consistency, and self-correction benchmark harness
+├── profiler.py     # Accuracy, P50/P95 latency, token, and USD cost summary calculator
+├── visualize.py    # True non-dominated Pareto frontier calculation & headless plotting
+└── cli.py          # Unified `verisolve` CLI (`eval`, `profile`, `plot`)
 ```
 
-To compile metrics (latency, token consumption, query cost) and generate the Pareto frontier chart:
-```bash
-python profiler.py
-python visualize.py
-```
-This generates `profile_summary.json` and a plot image `pareto_frontier.png`.
+## Installation
 
-## Testing
+Requires Python 3.10+.
 
-Run the unit tests to verify sandbox execution, timeout handling, AST security controls, and SymPy algebra logic:
 ```bash
-python -m unittest discover -s tests -p "test_*.py"
+# Core verification, routing, and profiling (lightweight: SymPy + NumPy)
+pip install -e .
+
+# With plotting support
+pip install -e ".[plot]"
+
+# With Hugging Face / GSM8K benchmarking dependencies
+pip install -e ".[hf,plot]"
+
+# For development (pytest, ruff, mypy, matplotlib)
+pip install -e ".[dev]"
 ```
+
+Using `uv`:
+
+```bash
+uv venv
+uv pip install -e ".[dev]"
+```
+
+## Quick Start (Python API)
+
+```python
+from verisolve import MockGenerator, VerifierEngine, VeriSolveRouter
+
+generator = MockGenerator(
+    responses=[
+        "<think>2 + 2 = 5</think>\n```python\nassert 2 + 2 == 5\n```\n<answer>5</answer>",
+        "<think>2 + 2 = 4</think>\n```python\nassert 2 + 2 == 4\n```\n<answer>4</answer>",
+    ]
+)
+router = VeriSolveRouter(generator, VerifierEngine())
+result = router.solve("What is 2 + 2?", max_turns=3, require_code=True)
+
+print(result["success"], result["turns_taken"])  # True 2
+```
+
+## CLI Usage
+
+Run an offline dry-run benchmark, profile the results, and render the Pareto frontier chart without downloading any model weights:
+
+```bash
+verisolve eval --mock --require-code --output-file evaluation_results.json
+verisolve profile --input evaluation_results.json --output profile_summary.json
+verisolve plot --input profile_summary.json --output pareto_frontier.png
+```
+
+Run against GSM8K with a Hugging Face model (requires `pip install -e ".[hf,plot]"`):
+
+```bash
+verisolve eval --model-name Qwen/Qwen2.5-1.5B-Instruct --limit 10 --require-code
+verisolve profile
+verisolve plot
+```
+
+Pass `--oracle-verifier` to `verisolve eval` if you want to measure the oracle upper bound where ground truth is supplied to the verifier during self-correction (disabled by default for realistic test-time verification).
+
+## Development & Testing
+
+```bash
+ruff check src tests
+ruff format --check src tests
+mypy src
+pytest
+```
+
+## License
+
+MIT License – see [LICENSE](LICENSE).
